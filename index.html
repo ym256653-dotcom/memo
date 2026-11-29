@@ -930,7 +930,7 @@
   const DEFAULT_WHATSAPP = "201000000000";
   const SHEET_PUBHTML_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTsRYCMZbjTkFvO80LMcAAL9hrUb3eO2oDu42w7tQ6n5-EuWugx-clWyKWCkn6qNNVbcXV9kQH_SE_1/pubhtml";
   const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTsRYCMZbjTkFvO80LMcAAL9hrUb3eO2oDu42w7tQ6n5-EuWugx-clWyKWCkn6qNNVbcXV9kQH_SE_1/pub?output=csv";
-  const SYNC_ENDPOINT = "https://script.google.com/macros/s/AKfycby1rdj7eogFzs-WAkhzoKIvA9ZYOzNkPL7g5YuULgjZ6FYyPXO-J-UosQX6zmWOtkJM/exec";
+  const SYNC_ENDPOINT = "https://script.google.com/macros/s/AKfycbwRe2pY4TDKyOFm7XeW3wmBJ08iyH00X1Gz4rOfPNS3SLsjkvFZueUr-LePF9oC25pJ/exec";
 
   const DEFAULT_TELEGRAM_BOT_TOKEN = "";
   const DEFAULT_TELEGRAM_CHAT_ID = "";
@@ -1648,8 +1648,8 @@
       customerName: custName || "",
       customerPhone: custPhone || "",
       targetWhatsapp: getWhatsapp(),
-      telegramBotToken: getTelegramBotToken(),
-      telegramChatId: getTelegramChatId(),
+      telegramBotToken: "",
+      telegramChatId: "",
       totalBags,
       totalMoney,
       items: itemsPayload,
@@ -1674,8 +1674,8 @@
 
       const payloadObj = {
         action: "order",
-        token: orderRecord.telegramBotToken || "",
-        chatId: orderRecord.telegramChatId || "",
+        token: "",
+        chatId: "",
         text: orderRecord.summaryText || "",
         order: orderRecord
       };
@@ -1716,7 +1716,7 @@
           warnings.push(`لم يُسجّل في الشيت: ${parsed.sheetError || "سبب غير معروف"}`);
         }
         if (parsed.telegramOk === false) {
-          warnings.push(`لم يُرسل لتليجرام: ${parsed.telegramError || "تحقق من Token و Chat ID و /start"}`);
+          warnings.push(`لم يُرسل لتليجرام: ${parsed.telegramError || "تحقق من إعدادات البوت في Code.gs و /start"}`);
         }
 
         state.cart = {};
@@ -1746,83 +1746,6 @@
     } catch (err) {
       const msg = (err && err.message) ? err.message : String(err);
       showAlert("orderSendAlert", "err", `خطأ شبكة أو CORS أثناء الإرسال: ${msg}`);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = prevText;
-    }
-  });
-lines.push(`• ${prod.name}: ${qty} كيس × ${formatPrice(prod.price)} ج.م = ${formatPrice(sub)} ج.م`);
-      }
-    });
-
-    if (totalBags === 0) {
-      showAlert("orderSendAlert", "err", "السلة فارغة، اختر أصنافاً أولاً");
-      return;
-    }
-
-    lines.push("--------------------");
-    lines.push(`إجمالي الأكياس: ${totalBags} كيس`);
-    lines.push(`الإجمالي الكلي: ${formatPrice(totalMoney)} ج.م`);
-
-    const rawName = document.getElementById("customerName").value.trim();
-    const rawPhone = document.getElementById("customerPhone").value.trim();
-    const custName = rawName || state.customerProfile.shopName;
-    const custPhone = rawPhone || state.customerProfile.address;
-    if (rawName || rawPhone) {
-      saveCustomerProfile(custName, custPhone);
-    }
-    if (custName) lines.push(`العميل / نقطة التوزيع: ${custName}`);
-    if (custPhone) lines.push(`التواصل / العنوان: ${custPhone}`);
-
-    const orderRecord = {
-      id: "ORD-" + Date.now(),
-      createdAt: new Date().toISOString(),
-      customerName: custName || "",
-      customerPhone: custPhone || "",
-      targetWhatsapp: getWhatsapp(),
-      telegramBotToken: getTelegramBotToken(),
-      telegramChatId: getTelegramChatId(),
-      totalBags,
-      totalMoney,
-      items: itemsPayload,
-      summaryText: lines.join("\n")
-    };
-
-    try {
-      const prevOrders = JSON.parse(localStorage.getItem("memo_sent_orders_v1") || "[]");
-      prevOrders.unshift(orderRecord);
-      localStorage.setItem("memo_sent_orders_v1", JSON.stringify(prevOrders.slice(0, 50)));
-    } catch {}
-
-    btn.disabled = true;
-    const prevText = btn.textContent;
-    btn.textContent = "جاري الإرسال...";
-
-    try {
-      if (SYNC_ENDPOINT && SYNC_ENDPOINT.startsWith("http")) {
-        const params = new URLSearchParams({
-          action: "order",
-          token: orderRecord.telegramBotToken || "",
-          chatId: orderRecord.telegramChatId || "",
-          text: orderRecord.summaryText || ""
-        });
-        await fetch(`${SYNC_ENDPOINT}?${params.toString()}`, {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action: "order",
-            order: orderRecord
-          })
-        });
-      }
-      state.cart = {};
-      renderCartModal();
-      renderProducts();
-      renderCartBar();
-      showAlert("orderSendAlert", "ok", `تم إرسال الطلب (${orderRecord.id}) تلقائياً داخل الموقع بنجاح ✓`);
-    } catch {
-      showAlert("orderSendAlert", "err", "تعذر إتمام الإرسال التلقائي، حاول مرة أخرى");
     } finally {
       btn.disabled = false;
       btn.textContent = prevText;
