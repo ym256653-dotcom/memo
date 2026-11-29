@@ -925,8 +925,6 @@
     whatsapp: "memo_whatsapp_v1",
     telegramBotToken: "memo_telegram_bot_token_v1",
     telegramChatId: "memo_telegram_chat_id_v1",
-    customProducts: "memo_custom_products_v1",
-    hiddenProducts: "memo_hidden_products_v1",
     customerProfile: "memo_customer_profile_v1"
   };
 
@@ -1043,35 +1041,20 @@
     localStorage.setItem(STORAGE_KEYS.telegramChatId, String(val || "").trim());
   }
 
-  function loadLocalLists() {
+  function clearLegacyBrowserProductCache() {
     try {
-      state.customProducts = JSON.parse(localStorage.getItem(STORAGE_KEYS.customProducts) || "[]");
-      if (!Array.isArray(state.customProducts)) state.customProducts = [];
-    } catch {
-      state.customProducts = [];
-    }
-
-    try {
-      state.hiddenProducts = JSON.parse(localStorage.getItem(STORAGE_KEYS.hiddenProducts) || "[]");
-      if (!Array.isArray(state.hiddenProducts)) state.hiddenProducts = [];
-    } catch {
-      state.hiddenProducts = [];
-    }
-  }
-
-  function saveCustomProducts() {
-    localStorage.setItem(STORAGE_KEYS.customProducts, JSON.stringify(state.customProducts));
-  }
-
-  function saveHiddenProducts() {
-    localStorage.setItem(STORAGE_KEYS.hiddenProducts, JSON.stringify(state.hiddenProducts));
+      localStorage.removeItem("memo_custom_products_v1");
+      localStorage.removeItem("memo_hidden_products_v1");
+    } catch {}
+    state.customProducts = [];
+    state.hiddenProducts = [];
   }
 
   function getVisibleProducts() {
     const seen = new Set();
     const merged = [];
-    [...state.baseProducts, ...state.customProducts].forEach(p => {
-      if (!p || p.available === false || state.hiddenProducts.includes(p.id)) return;
+    state.baseProducts.forEach(p => {
+      if (!p || p.available === false) return;
       const key = `${p.category}::${String(p.name || "").trim().toLowerCase()}`;
       if (!seen.has(key)) {
         seen.add(key);
@@ -1404,7 +1387,7 @@
 
   function renderAdminProducts() {
     const container = document.getElementById("adminProductsContainer");
-    const all = [...state.baseProducts, ...state.customProducts].filter(p => !state.hiddenProducts.includes(p.id));
+    const all = getVisibleProducts();
     if (!all.length) {
       container.innerHTML = `<div class="empty-state">لا توجد أصناف معروضة</div>`;
       return;
@@ -2028,41 +2011,24 @@
           state.baseProducts = fresh;
           setStatus("online", "متصل بالشيت مباشرة");
         }
-      } else {
-        state.baseProducts.push({
-          id: "api_new_" + Date.now(),
-          category: cat,
-          name,
-          price,
-          available: true
-        });
       }
       renderAll();
-      showAlert("addProductAlert", "ok", "تمت إضافة المنتج وحفظه في الشيت بنجاح ✓");
-      setTimeout(() => { syncCatalog(); }, 1200);
+      showAlert("addProductAlert", "ok", "تمت إضافة المنتج وحفظه في الشيت لجميع الأجهزة ✓");
+      await syncCatalog();
     } else {
-      state.customProducts.push({
-        id: "custom_" + Date.now(),
-        category: cat,
-        name,
-        price,
-        available: true
-      });
-      saveCustomProducts();
-      renderAll();
-      showAlert("addProductAlert", "err", `ظهر على جهازك فقط ولم يُحفظ في الشيت: ${syncRes.error}`);
+      showAlert("addProductAlert", "err", `لم يتم حفظ المنتج لأن الحفظ مبني على الشيت فقط: ${syncRes.error}`);
     }
   });
 
   async function removeProduct(id) {
     hideAlert("manageProductAlert");
-    const target = [...state.baseProducts, ...state.customProducts].find(p => p.id === id);
+    const target = state.baseProducts.find(p => p.id === id);
     if (!target) {
-      showAlert("manageProductAlert", "err", "تعذر تحديد الصنف للحذف");
+      showAlert("manageProductAlert", "err", "تعذر تحديد الصنف من الشيت");
       return;
     }
 
-    showAlert("manageProductAlert", "ok", `جاري حذف "${target.name}" من الشيت...`);
+    showAlert("manageProductAlert", "ok", `جاري حذف "${target.name}" من الشيت لجميع الأجهزة...`);
 
     const syncRes = await sendSheetAction({
       action: "delete",
@@ -2073,16 +2039,19 @@
     });
 
     if (syncRes.ok) {
-      const normName = target.name.trim().toLowerCase();
-      state.customProducts = state.customProducts.filter(p => p.name.trim().toLowerCase() !== normName);
-      state.baseProducts = state.baseProducts.filter(p => p.name.trim().toLowerCase() !== normName);
-      saveCustomProducts();
       delete state.cart[id];
+      if (syncRes.data && Array.isArray(syncRes.data.products)) {
+        const fresh = parseApiProducts(JSON.stringify(syncRes.data));
+        if (fresh) {
+          state.baseProducts = fresh;
+          setStatus("online", "متصل بالشيت مباشرة");
+        }
+      }
       renderAll();
-      showAlert("manageProductAlert", "ok", `تم حذف "${target.name}" من الشيت نهائياً وسيختفي عند جميع العملاء ✓`);
-      setTimeout(() => { syncCatalog(); }, 1200);
+      showAlert("manageProductAlert", "ok", `تم حذف "${target.name}" من الشيت وسيختفي من كل الأجهزة ✓`);
+      await syncCatalog();
     } else {
-      showAlert("manageProductAlert", "err", `فشل الحذف من الشيت: ${syncRes.error}`);
+      showAlert("manageProductAlert", "err", `لم يتم الحذف لأن المصدر الوحيد هو الشيت: ${syncRes.error}`);
     }
   }
 
@@ -2106,7 +2075,7 @@
 
   window.memoApp = { stepQty, addBundle, setQty, removeProduct };
 
-  loadLocalLists();
+  clearLegacyBrowserProductCache();
   loadCustomerProfile();
   renderCustomerProfileUI();
 
