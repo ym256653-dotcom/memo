@@ -1175,17 +1175,34 @@
     renderAll();
   }
 
-  async function sendBackgroundAction(payload) {
-    if (!SYNC_ENDPOINT || !SYNC_ENDPOINT.startsWith("http")) return;
+  async function sendSheetAction(payload) {
+    if (!SYNC_ENDPOINT || !SYNC_ENDPOINT.startsWith("http")) {
+      return { ok: false, error: "رابط SYNC_ENDPOINT غير مضبوط" };
+    }
     try {
-      await fetch(SYNC_ENDPOINT, {
+      const res = await fetch(SYNC_ENDPOINT, {
         method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload)
       });
-    } catch {
-      // Silent background fallback
+      const rawText = await res.text();
+      if (!res.ok) {
+        return { ok: false, error: `HTTP ${res.status}` };
+      }
+      if (/<!doctype html>|<html/i.test(rawText)) {
+        return { ok: false, error: "الرابط أعاد صفحة تسجيل دخول/صلاحيات وليس JSON؛ تأكد أن نشر Apps Script مضبوط على Anyone" };
+      }
+      try {
+        const parsed = JSON.parse(rawText);
+        if (parsed && (parsed.ok === false || parsed.success === false)) {
+          return { ok: false, error: parsed.error || parsed.message || "فشل التنفيذ داخل Apps Script" };
+        }
+        return { ok: true, data: parsed };
+      } catch {
+        return { ok: true, data: rawText };
+      }
+    } catch (err) {
+      return { ok: false, error: (err && err.message) ? err.message : String(err) };
     }
   }
 
@@ -1886,6 +1903,7 @@
 
   document.getElementById("addProductBtn").addEventListener("click", async () => {
     hideAlert("addProductAlert");
+    const addBtn = document.getElementById("addProductBtn");
     const cat = document.getElementById("newProdCat").value;
     const name = document.getElementById("newProdName").value.trim();
     const price = parseFloat(document.getElementById("newProdPrice").value);
@@ -1898,6 +1916,21 @@
       showAlert("addProductAlert", "err", "يرجى إدخال سعر صحيح للكيس");
       return;
     }
+
+    addBtn.disabled = true;
+    const prevBtnText = addBtn.textContent;
+    addBtn.textContent = "جاري الحفظ في الشيت...";
+
+    const syncRes = await sendSheetAction({
+      action: "add",
+      category: cat,
+      name,
+      price,
+      available: true
+    });
+
+    addBtn.disabled = false;
+    addBtn.textContent = prevBtnText;
 
     const newItem = {
       id: "custom_" + Date.now(),
@@ -1914,24 +1947,19 @@
     document.getElementById("searchInput").value = "";
     renderAll();
 
-    await sendBackgroundAction({
-      action: "add",
-      category: cat,
-      name,
-      price,
-      available: true
-    });
-
-    if (SYNC_ENDPOINT && SYNC_ENDPOINT.includes("/exec") && !SYNC_ENDPOINT.includes("REPLACE_WITH_YOUR_WEB_APP_ID")) {
-      setTimeout(() => { syncCatalog(); }, 1800);
-    }
-
     document.getElementById("newProdName").value = "";
     document.getElementById("newProdPrice").value = "";
-    showAlert("addProductAlert", "ok", "تمت إضافة المنتج وتحديث الصفحة بنجاح");
+
+    if (syncRes.ok) {
+      showAlert("addProductAlert", "ok", "تمت إضافة المنتج وحفظه في الشيت بنجاح ✓");
+      setTimeout(() => { syncCatalog(); }, 1800);
+    } else {
+      showAlert("addProductAlert", "err", `ظهر على جهازك فقط ولم يُحفظ في الشيت: ${syncRes.error}`);
+    }
   });
 
   async function removeProduct(id) {
+    hideAlert("manageProductAlert");
     const target = [...state.baseProducts, ...state.customProducts].find(p => p.id === id);
     state.customProducts = state.customProducts.filter(p => p.id !== id);
     saveCustomProducts();
@@ -1943,18 +1971,22 @@
     renderAll();
 
     if (target) {
-      await sendBackgroundAction({
+      const syncRes = await sendSheetAction({
         action: "delete",
         category: target.category,
         name: target.name,
         price: target.price,
         available: false
       });
+      if (syncRes.ok) {
+        showAlert("manageProductAlert", "ok", "تم حذف الصنف وتحديث الشيت بنجاح ✓");
+        setTimeout(() => { syncCatalog(); }, 1800);
+      } else {
+        showAlert("manageProductAlert", "err", `حُذف على جهازك فقط ولم يُحدّث الشيت: ${syncRes.error}`);
+      }
+    } else {
+      showAlert("manageProductAlert", "ok", "تم حذف الصنف وتحديث القائمة");
     }
-    if (SYNC_ENDPOINT && SYNC_ENDPOINT.includes("/exec") && !SYNC_ENDPOINT.includes("REPLACE_WITH_YOUR_WEB_APP_ID")) {
-      setTimeout(() => { syncCatalog(); }, 1800);
-    }
-    showAlert("manageProductAlert", "ok", "تم حذف الصنف وتحديث القائمة");
   }
 
   document.getElementById("changePinBtn").addEventListener("click", () => {
