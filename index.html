@@ -651,6 +651,19 @@
     border: 1.5px solid var(--border);
   }
 
+  .qr-url-preview {
+    width: 100%;
+    word-break: break-all;
+    font-size: 12px;
+    font-weight: 700;
+    background: #fff;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    text-align: left;
+    direction: ltr;
+  }
+
   .manage-item {
     display: flex;
     align-items: center;
@@ -1008,6 +1021,26 @@
     return localStorage.getItem(STORAGE_KEYS.whatsapp) || DEFAULT_WHATSAPP;
   }
 
+  function setWhatsapp(val) {
+    localStorage.setItem(STORAGE_KEYS.whatsapp, String(val).replace(/[^\d]/g, ""));
+  }
+
+  function getTelegramBotToken() {
+    return localStorage.getItem(STORAGE_KEYS.telegramBotToken) || DEFAULT_TELEGRAM_BOT_TOKEN;
+  }
+
+  function setTelegramBotToken(val) {
+    localStorage.setItem(STORAGE_KEYS.telegramBotToken, String(val || "").trim());
+  }
+
+  function getTelegramChatId() {
+    return localStorage.getItem(STORAGE_KEYS.telegramChatId) || DEFAULT_TELEGRAM_CHAT_ID;
+  }
+
+  function setTelegramChatId(val) {
+    localStorage.setItem(STORAGE_KEYS.telegramChatId, String(val || "").trim());
+  }
+
   function clearLegacyBrowserProductCache() {
     try {
       localStorage.removeItem("memo_custom_products_v1");
@@ -1126,7 +1159,7 @@
     return parseRowsToCatalog(rows);
   }
 
-  async function fetchWithTimeout(url, timeoutMs = 5000) {
+  async function fetchWithTimeout(url, timeoutMs = 12000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -1144,19 +1177,74 @@
     }
   }
 
+  function fetchJsonp(url, timeoutMs = 12000) {
+    return new Promise((resolve) => {
+      const cbName = "__memoJsonpCb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+      const script = document.createElement("script");
+      let settled = false;
+
+      function cleanup() {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try { delete window[cbName]; } catch { window[cbName] = undefined; }
+      }
+
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          resolve(null);
+        }
+      }, timeoutMs);
+
+      window[cbName] = function (data) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          cleanup();
+          resolve(typeof data === "string" ? data : JSON.stringify(data));
+        }
+      };
+
+      script.onerror = function () {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          cleanup();
+          resolve(null);
+        }
+      };
+
+      const sep = url.includes("?") ? "&" : "?";
+      script.src = `${url}${sep}callback=${encodeURIComponent(cbName)}&t=${Date.now()}`;
+      document.body.appendChild(script);
+    });
+  }
+
   function parseApiProducts(rawText) {
     if (!rawText || /<!doctype html>|<html/i.test(rawText)) return null;
     try {
-      const json = JSON.parse(rawText);
-      const list = Array.isArray(json) ? json : (Array.isArray(json.products) ? json.products : (Array.isArray(json.items) ? json.items : null));
+      const json = typeof rawText === "string" ? JSON.parse(rawText) : rawText;
+      const list = Array.isArray(json)
+        ? json
+        : (Array.isArray(json.products)
+          ? json.products
+          : (Array.isArray(json.items)
+            ? json.items
+            : (Array.isArray(json.data)
+              ? json.data
+              : (json && json.data && Array.isArray(json.data.products) ? json.data.products : null))));
       if (!list) return null;
+      if (list.length > 0 && Array.isArray(list[0])) {
+        return parseRowsToCatalog(list);
+      }
       const mapped = [];
       list.forEach((row, idx) => {
-        const name = String(row.name || row["الاسم"] || "").trim();
-        const price = Number(String(row.price ?? row["السعر"] ?? "").replace(/[^\d.]/g, ""));
-        const category = normalizeCategory(row.category || row["القسم"] || "تسالي اللب");
-        const rawAvail = row.available ?? row["متاح"] ?? true;
-        const available = !(rawAvail === false || String(rawAvail).trim().toLowerCase() === "false" || String(rawAvail).trim() === "0");
+        if (!row || typeof row !== "object") return;
+        const name = String(row.name || row["الاسم"] || row["اسم الصنف"] || row["الصنف"] || row["المنتج"] || "").trim();
+        const price = Number(String(row.price ?? row["السعر"] ?? row["سعر الكيس"] ?? row["سعر"] ?? "").replace(/[^\d.]/g, ""));
+        const category = normalizeCategory(row.category || row["القسم"] || row["الفئة"] || "تسالي اللب");
+        const rawAvail = row.available ?? row["متاح"] ?? row["الحالة"] ?? true;
+        const available = !(rawAvail === false || ["false", "0", "no", "غير متاح", "لا", "hidden", "off"].includes(String(rawAvail).trim().toLowerCase()));
         if (name && !Number.isNaN(price) && price > 0) {
           mapped.push({
             id: "api_" + idx + "_" + encodeURIComponent(name).slice(0, 14),
@@ -1197,8 +1285,13 @@
 
     if (SYNC_ENDPOINT && SYNC_ENDPOINT.startsWith("http")) {
       const sep = SYNC_ENDPOINT.includes("?") ? "&" : "?";
-      const apiText = await fetchWithTimeout(`${SYNC_ENDPOINT}${sep}action=list`);
-      const apiItems = hasValidProductsArray(apiText);
+      const endpointUrl = `${SYNC_ENDPOINT}${sep}action=list`;
+      let apiText = await fetchWithTimeout(endpointUrl, 12000);
+      let apiItems = hasValidProductsArray(apiText);
+      if (!Array.isArray(apiItems)) {
+        const jsonpText = await fetchJsonp(endpointUrl, 12000);
+        apiItems = hasValidProductsArray(jsonpText);
+      }
       if (Array.isArray(apiItems)) {
         parsed = apiItems;
         sourceLabel = "متصل بالشيت مباشرة";
@@ -1207,7 +1300,7 @@
     }
 
     if (!loadedFromLiveSource && SHEET_CSV_URL) {
-      const csvText = await fetchWithTimeout(SHEET_CSV_URL);
+      const csvText = await fetchWithTimeout(SHEET_CSV_URL, 12000);
       const csvItems = parseCsvCatalog(csvText);
       if (Array.isArray(csvItems)) {
         parsed = csvItems;
@@ -1217,7 +1310,7 @@
     }
 
     if (!loadedFromLiveSource && SHEET_PUBHTML_URL) {
-      const htmlText = await fetchWithTimeout(SHEET_PUBHTML_URL);
+      const htmlText = await fetchWithTimeout(SHEET_PUBHTML_URL, 12000);
       const htmlItems = parsePubHtmlCatalog(htmlText);
       if (Array.isArray(htmlItems)) {
         parsed = htmlItems;
@@ -1235,7 +1328,7 @@
     renderAll();
   }
 
-  async function sendSheetAction(payload, timeoutMs = 10000) {
+  async function sendSheetAction(payload, timeoutMs = 12000) {
     if (!SYNC_ENDPOINT || !SYNC_ENDPOINT.startsWith("http")) {
       return { ok: false, error: "رابط SYNC_ENDPOINT غير مضبوط" };
     }
@@ -1267,9 +1360,28 @@
       }
     } catch (err) {
       clearTimeout(timer);
-      if (err && err.name === 'AbortError') {
-        return { ok: false, error: 'انتهت مهلة الاتصال بالشيت (تأكد من نشر Apps Script كـ New version وصلاحية Anyone)' };
+      if (err && err.name === "AbortError") {
+        return { ok: false, error: "انتهت مهلة الاتصال بالشيت (تأكد من نشر Apps Script كـ New version وصلاحية Anyone)" };
       }
+      try {
+        const sep = SYNC_ENDPOINT.includes("?") ? "&" : "?";
+        const q = encodeURIComponent(JSON.stringify(payload));
+        const jsonpRes = await fetchJsonp(`${SYNC_ENDPOINT}${sep}payload=${q}`, timeoutMs);
+        if (jsonpRes !== null) {
+          if (/<!doctype html>|<html/i.test(jsonpRes)) {
+            return { ok: false, error: "الرابط أعاد صفحة تسجيل دخول/صلاحيات وليس JSON؛ تأكد أن نشر Apps Script مضبوط على Anyone" };
+          }
+          try {
+            const parsed = JSON.parse(jsonpRes);
+            if (parsed && (parsed.ok === false || parsed.success === false)) {
+              return { ok: false, error: parsed.error || parsed.message || "فشل التنفيذ داخل Apps Script" };
+            }
+            return { ok: true, data: parsed };
+          } catch {
+            return { ok: true, data: jsonpRes };
+          }
+        }
+      } catch {}
       return { ok: false, error: (err && err.message) ? err.message : String(err) };
     }
   }
@@ -1480,6 +1592,7 @@
   const APP_QR_URL = "https://ym256653-dotcom.github.io/memo/";
 
   function generateScannableQrMatrix(text) {
+    // Version 3-L QR Code (29x29 modules, Byte mode, Mask 0)
     const size = 29;
     const matrix = Array.from({ length: size }, () => Array(size).fill(null));
     const func = Array.from({ length: size }, () => Array(size).fill(false));
@@ -1509,6 +1622,7 @@
     addFinder(0, size - 7);
     addFinder(size - 7, 0);
 
+    // Alignment pattern for Version 3 centered at (22, 22)
     for (let r = -2; r <= 2; r++) {
       for (let c = -2; c <= 2; c++) {
         const dark = (Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0));
@@ -1516,13 +1630,16 @@
       }
     }
 
+    // Timing patterns
     for (let i = 8; i < size - 8; i++) {
       setMod(6, i, i % 2 === 0, true);
       setMod(i, 6, i % 2 === 0, true);
     }
 
+    // Dark module at (21, 8)
     setMod(size - 8, 8, true, true);
 
+    // Reserve format information areas as function modules
     for (let c = 0; c < 6; c++) func[8][c] = true;
     func[8][7] = true;
     func[8][8] = true;
@@ -1531,6 +1648,7 @@
     for (let r = size - 7; r < size; r++) func[r][8] = true;
     for (let c = size - 8; c < size; c++) func[8][c] = true;
 
+    // Encode UTF-8 bytes in Mode 4 (Byte) for Version 3-L (53 data codewords, 17 EC codewords)
     const utf8 = new TextEncoder().encode(String(text));
     const maxDataCodewords = 53;
     const ecCodewordsCount = 17;
@@ -1566,6 +1684,7 @@
       padIdx++;
     }
 
+    // GF(256) arithmetic with primitive polynomial 0x11D
     const gfExp = new Array(512);
     const gfLog = new Array(256);
     let x = 1;
@@ -1629,6 +1748,7 @@
       upward = !upward;
     }
 
+    // Apply Mask 0: (row + col) % 2 === 0 on non-function modules
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         if (!func[r][c] && ((r + c) % 2 === 0)) {
@@ -1637,6 +1757,7 @@
       }
     }
 
+    // Format info for EC Level L (01) and Mask 0 (000) -> v = 0b01000, BCH(15,5) with generator 0x537, mask 0x5412
     const v = 0b01000;
     let rem = v << 10;
     const genBch = 0x537;
@@ -1904,6 +2025,7 @@
         return;
       }
 
+      // Non-JSON HTML response (often Google login/permission page)
       if (/<!doctype html>|<html/i.test(rawText)) {
         showAlert("orderSendAlert", "err", "السيرفر أعاد صفحة HTML بدل JSON: تأكد أن نشر Apps Script مضبوط على Anyone وأنه منشور كـ New version.");
         return;
@@ -1922,7 +2044,6 @@
       btn.textContent = prevText;
     }
   });
-
   document.getElementById("openAdminBtn").addEventListener("click", () => {
     hideAlert("pinErrorBox");
     document.getElementById("pinInput").value = "";
