@@ -916,7 +916,7 @@
   const DEFAULT_WHATSAPP = "201000000000";
   const SHEET_PUBHTML_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTsRYCMZbjTkFvO80LMcAAL9hrUb3eO2oDu42w7tQ6n5-EuWugx-clWyKWCkn6qNNVbcXV9kQH_SE_1/pubhtml";
   const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTsRYCMZbjTkFvO80LMcAAL9hrUb3eO2oDu42w7tQ6n5-EuWugx-clWyKWCkn6qNNVbcXV9kQH_SE_1/pub?output=csv";
-  const SYNC_ENDPOINT = "https://script.google.com/macros/s/AKfycbxV0bKsIr6WXk7WKr_p0I6qY_jpoWRMzJim2k277R8R8G1MOmCcD8UCPxSTQMheMgFa/exec";
+  const SYNC_ENDPOINT = "https://script.google.com/macros/s/AKfycby0LGZqSHdSvA2apIyrDoiBAvV_Gto2zoG_5FlcY2PpWtR_bYtOztsri0fhRD2H3PRa/exec";
 
   const DEFAULT_TELEGRAM_BOT_TOKEN = "";
   const DEFAULT_TELEGRAM_CHAT_ID = "";
@@ -1240,16 +1240,20 @@
     renderAll();
   }
 
-  async function sendSheetAction(payload) {
+  async function sendSheetAction(payload, timeoutMs = 10000) {
     if (!SYNC_ENDPOINT || !SYNC_ENDPOINT.startsWith("http")) {
       return { ok: false, error: "رابط SYNC_ENDPOINT غير مضبوط" };
     }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(SYNC_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: controller.signal
       });
+      clearTimeout(timer);
       const rawText = await res.text();
       if (!res.ok) {
         return { ok: false, error: `HTTP ${res.status}` };
@@ -1268,6 +1272,10 @@
         return { ok: true, data: rawText };
       }
     } catch (err) {
+      clearTimeout(timer);
+      if (err && err.name === 'AbortError') {
+        return { ok: false, error: 'انتهت مهلة الاتصال بالشيت (تأكد من نشر Apps Script كـ New version وصلاحية Anyone)' };
+      }
       return { ok: false, error: (err && err.message) ? err.message : String(err) };
     }
   }
