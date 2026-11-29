@@ -4,6 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#f59e0b" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='%23fbbf24' stroke='%233b1f0e' stroke-width='4'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif' font-size='36' font-weight='900' fill='%233b1f0e'%3EM%3C/text%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect x='4' y='4' width='172' height='172' rx='42' fill='%23fbbf24' stroke='%233b1f0e' stroke-width='8'/%3E%3Ctext x='90' y='124' text-anchor='middle' font-family='system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif' font-size='102' font-weight='900' fill='%233b1f0e'%3EM%3C/text%3E%3C/svg%3E" />
 <title>ميمو — طلب وتوزيع اللب والتسالي</title>
 <style>
   :root {
@@ -896,22 +898,8 @@
       <div class="alert-box" id="manageProductAlert"></div>
     </div>
 
-    <!-- Tab 3: Security & WhatsApp -->
+    <!-- Tab 3: Security -->
     <div id="securityTab" class="admin-panel" style="display:none;">
-      <div class="field-group">
-        <label class="field-label" for="telegramBotTokenInput">توكن بوت تليجرام (Bot Token من @BotFather)</label>
-        <input class="field-input" id="telegramBotTokenInput" type="text" dir="ltr" placeholder="مثال: 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
-      </div>
-
-      <div class="field-group">
-        <label class="field-label" for="telegramChatIdInput">معرف المحادثة أو القناة في تليجرام (Chat ID)</label>
-        <input class="field-input" id="telegramChatIdInput" type="text" dir="ltr" placeholder="مثال: 123456789 أو -1001234567890" />
-      </div>
-
-      <button class="secondary-btn" id="saveWhatsappBtn" style="margin-bottom:14px;">حفظ إعدادات بوت تليجرام</button>
-
-      <hr style="border:none; border-top:1px solid var(--border); margin:12px 0;" />
-
       <div class="field-group">
         <label class="field-label" for="newPinInput">كلمة مرور جديدة للإدارة</label>
         <input class="field-input" id="newPinInput" type="password" placeholder="أدخل كلمة المرور الجديدة" />
@@ -1704,7 +1692,6 @@
         if (parsed.ok === false || parsed.success === false) {
           const reason = parsed.error || parsed.message || "خطأ غير محدد من Apps Script";
           const details = [];
-          if (parsed.sheetError) details.push(`الشيت: ${parsed.sheetError}`);
           if (parsed.telegramError) details.push(`تليجرام: ${parsed.telegramError}`);
           const fullErr = details.length ? `${reason} (${details.join(" | ")})` : reason;
           showAlert("orderSendAlert", "err", `تعذر إرسال الطلب: ${fullErr}`);
@@ -1712,9 +1699,6 @@
         }
 
         const warnings = [];
-        if (parsed.sheetOk === false) {
-          warnings.push(`لم يُسجّل في الشيت: ${parsed.sheetError || "سبب غير معروف"}`);
-        }
         if (parsed.telegramOk === false) {
           warnings.push(`لم يُرسل لتليجرام: ${parsed.telegramError || "تحقق من إعدادات البوت في Code.gs و /start"}`);
         }
@@ -1727,7 +1711,7 @@
         if (warnings.length > 0) {
           showAlert("orderSendAlert", "err", `تم استلام الطلب (${orderRecord.id}) لكن يوجد تنبيه: ${warnings.join(" — ")}`);
         } else {
-          showAlert("orderSendAlert", "ok", `تم تسجيل الطلب (${orderRecord.id}) في الشيت وإرساله إلى تليجرام بنجاح ✓`);
+          showAlert("orderSendAlert", "ok", `تم إرسال الطلب (${orderRecord.id}) إلى تليجرام بنجاح ✓`);
         }
         return;
       }
@@ -1764,8 +1748,6 @@
     if (entered === getPin()) {
       hideAlert("pinErrorBox");
       closeModal("pinModal");
-      document.getElementById("telegramBotTokenInput").value = getTelegramBotToken();
-      document.getElementById("telegramChatIdInput").value = getTelegramChatId();
       renderAdminProducts();
       openModal("adminModal");
     } else {
@@ -1863,19 +1845,6 @@
     }
     showAlert("manageProductAlert", "ok", "تم حذف الصنف وتحديث القائمة");
   }
-
-  document.getElementById("saveWhatsappBtn").addEventListener("click", () => {
-    hideAlert("securityAlert");
-    const botToken = document.getElementById("telegramBotTokenInput").value.trim();
-    const chatId = document.getElementById("telegramChatIdInput").value.trim();
-    if (!botToken || !chatId) {
-      showAlert("securityAlert", "err", "أدخل توكن البوت (Bot Token) ومعرف المحادثة (Chat ID)");
-      return;
-    }
-    setTelegramBotToken(botToken);
-    setTelegramChatId(chatId);
-    showAlert("securityAlert", "ok", "تم حفظ إعدادات بوت تليجرام بنجاح");
-  });
 
   document.getElementById("changePinBtn").addEventListener("click", () => {
     hideAlert("securityAlert");
