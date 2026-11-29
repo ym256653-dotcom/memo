@@ -644,11 +644,24 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    padding: 16px;
+    gap: 10px;
+    padding: 14px;
     background: var(--surface-soft);
     border-radius: 14px;
     border: 1.5px solid var(--border);
+  }
+
+  .qr-url-preview {
+    width: 100%;
+    word-break: break-all;
+    font-size: 12px;
+    font-weight: 700;
+    background: #fff;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    text-align: left;
+    direction: ltr;
   }
 
   .manage-item {
@@ -1008,6 +1021,26 @@
 
   function getWhatsapp() {
     return localStorage.getItem(STORAGE_KEYS.whatsapp) || DEFAULT_WHATSAPP;
+  }
+
+  function setWhatsapp(val) {
+    localStorage.setItem(STORAGE_KEYS.whatsapp, String(val).replace(/[^\d]/g, ""));
+  }
+
+  function getTelegramBotToken() {
+    return localStorage.getItem(STORAGE_KEYS.telegramBotToken) || DEFAULT_TELEGRAM_BOT_TOKEN;
+  }
+
+  function setTelegramBotToken(val) {
+    localStorage.setItem(STORAGE_KEYS.telegramBotToken, String(val || "").trim());
+  }
+
+  function getTelegramChatId() {
+    return localStorage.getItem(STORAGE_KEYS.telegramChatId) || DEFAULT_TELEGRAM_CHAT_ID;
+  }
+
+  function setTelegramChatId(val) {
+    localStorage.setItem(STORAGE_KEYS.telegramChatId, String(val || "").trim());
   }
 
   function loadLocalLists() {
@@ -1412,7 +1445,6 @@
   const APP_QR_URL = "https://ym256653-dotcom.github.io/memo/";
 
   function generateScannableQrMatrix(text) {
-    // Version 3-L QR Code (29x29 modules, Byte mode, Mask 0)
     const size = 29;
     const matrix = Array.from({ length: size }, () => Array(size).fill(null));
     const func = Array.from({ length: size }, () => Array(size).fill(false));
@@ -1442,7 +1474,6 @@
     addFinder(0, size - 7);
     addFinder(size - 7, 0);
 
-    // Alignment pattern for Version 3 centered at (22, 22)
     for (let r = -2; r <= 2; r++) {
       for (let c = -2; c <= 2; c++) {
         const dark = (Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0));
@@ -1450,16 +1481,13 @@
       }
     }
 
-    // Timing patterns
     for (let i = 8; i < size - 8; i++) {
       setMod(6, i, i % 2 === 0, true);
       setMod(i, 6, i % 2 === 0, true);
     }
 
-    // Dark module at (21, 8)
     setMod(size - 8, 8, true, true);
 
-    // Reserve format information areas as function modules
     for (let c = 0; c < 6; c++) func[8][c] = true;
     func[8][7] = true;
     func[8][8] = true;
@@ -1468,7 +1496,6 @@
     for (let r = size - 7; r < size; r++) func[r][8] = true;
     for (let c = size - 8; c < size; c++) func[8][c] = true;
 
-    // Encode UTF-8 bytes in Mode 4 (Byte) for Version 3-L (53 data codewords, 17 EC codewords)
     const utf8 = new TextEncoder().encode(String(text));
     const maxDataCodewords = 53;
     const ecCodewordsCount = 17;
@@ -1504,7 +1531,6 @@
       padIdx++;
     }
 
-    // GF(256) arithmetic with primitive polynomial 0x11D
     const gfExp = new Array(512);
     const gfLog = new Array(256);
     let x = 1;
@@ -1568,7 +1594,6 @@
       upward = !upward;
     }
 
-    // Apply Mask 0: (row + col) % 2 === 0 on non-function modules
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         if (!func[r][c] && ((r + c) % 2 === 0)) {
@@ -1577,7 +1602,6 @@
       }
     }
 
-    // Format info for EC Level L (01) and Mask 0 (000) -> v = 0b01000, BCH(15,5) with generator 0x537, mask 0x5412
     const v = 0b01000;
     let rem = v << 10;
     const genBch = 0x537;
