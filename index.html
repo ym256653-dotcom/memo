@@ -916,7 +916,7 @@
   const DEFAULT_WHATSAPP = "201000000000";
   const SHEET_PUBHTML_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTsRYCMZbjTkFvO80LMcAAL9hrUb3eO2oDu42w7tQ6n5-EuWugx-clWyKWCkn6qNNVbcXV9kQH_SE_1/pubhtml";
   const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTsRYCMZbjTkFvO80LMcAAL9hrUb3eO2oDu42w7tQ6n5-EuWugx-clWyKWCkn6qNNVbcXV9kQH_SE_1/pub?output=csv";
-  const SYNC_ENDPOINT = "https://script.google.com/macros/s/AKfycby0LGZqSHdSvA2apIyrDoiBAvV_Gto2zoG_5FlcY2PpWtR_bYtOztsri0fhRD2H3PRa/exec";
+  const SYNC_ENDPOINT = "https://script.google.com/macros/s/AKfycbySKRXhvvplc0Fdu7OAuJPWLkacmD3eXKWtlTZWUxYPZCWBmidIQ1u3OdM-9rlrdl7y/exec";
 
   const DEFAULT_TELEGRAM_BOT_TOKEN = "";
   const DEFAULT_TELEGRAM_CHAT_ID = "";
@@ -944,7 +944,7 @@
   let state = {
     activeCategory: "تسالي اللب",
     searchQuery: "",
-    baseProducts: [...DEFAULT_CATALOG],
+    baseProducts: [],
     customProducts: [],
     hiddenProducts: [],
     cart: {},
@@ -1206,36 +1206,64 @@
     }
   }
 
+  function hasValidProductsArray(rawText) {
+    if (!rawText || /<!doctype html>|<html/i.test(rawText)) return null;
+    try {
+      const json = JSON.parse(rawText);
+      if (Array.isArray(json)) return parseApiProducts(rawText);
+      if (json && Array.isArray(json.products)) return parseApiProducts(rawText);
+      if (json && Array.isArray(json.items)) return parseApiProducts(rawText);
+      if (json && json.data && Array.isArray(json.data.products)) {
+        return parseApiProducts(JSON.stringify(json.data.products));
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   async function syncCatalog() {
     setStatus("syncing", "جاري التحديث...");
     let parsed = null;
-    let sourceLabel = "محدث من المنشور";
+    let sourceLabel = "متصل بالشيت مباشرة";
+    let loadedFromLiveSource = false;
 
     if (SYNC_ENDPOINT && SYNC_ENDPOINT.startsWith("http")) {
       const sep = SYNC_ENDPOINT.includes("?") ? "&" : "?";
       const apiText = await fetchWithTimeout(`${SYNC_ENDPOINT}${sep}action=list`);
-      const apiItems = parseApiProducts(apiText);
-      if (apiItems && apiItems.length > 0) {
+      const apiItems = hasValidProductsArray(apiText);
+      if (Array.isArray(apiItems)) {
         parsed = apiItems;
         sourceLabel = "متصل بالشيت مباشرة";
+        loadedFromLiveSource = true;
       }
     }
 
-    if (!parsed && SHEET_CSV_URL) {
+    if (!loadedFromLiveSource && SHEET_CSV_URL) {
       const csvText = await fetchWithTimeout(SHEET_CSV_URL);
-      parsed = parseCsvCatalog(csvText);
+      const csvItems = parseCsvCatalog(csvText);
+      if (Array.isArray(csvItems)) {
+        parsed = csvItems;
+        sourceLabel = "محدث من شيت CSV";
+        loadedFromLiveSource = true;
+      }
     }
 
-    if (!parsed && SHEET_PUBHTML_URL) {
+    if (!loadedFromLiveSource && SHEET_PUBHTML_URL) {
       const htmlText = await fetchWithTimeout(SHEET_PUBHTML_URL);
-      parsed = parsePubHtmlCatalog(htmlText);
+      const htmlItems = parsePubHtmlCatalog(htmlText);
+      if (Array.isArray(htmlItems)) {
+        parsed = htmlItems;
+        sourceLabel = "محدث من الشيت";
+        loadedFromLiveSource = true;
+      }
     }
 
-    if (parsed) {
+    if (loadedFromLiveSource) {
       state.baseProducts = parsed;
       setStatus("online", sourceLabel);
     } else {
-      setStatus("online", "جاهز للتوزيع");
+      setStatus("online", "تعذر الاتصال المباشر بالشيت");
     }
     renderAll();
   }
@@ -1268,7 +1296,6 @@
         }
         return { ok: true, data: parsed };
       } catch {
-        // If Apps Script returned plain text success
         return { ok: true, data: rawText };
       }
     } catch (err) {
@@ -1486,7 +1513,6 @@
   const APP_QR_URL = "https://ym256653-dotcom.github.io/memo/";
 
   function generateScannableQrMatrix(text) {
-    // Version 3-L QR Code (29x29 modules, Byte mode, Mask 0)
     const size = 29;
     const matrix = Array.from({ length: size }, () => Array(size).fill(null));
     const func = Array.from({ length: size }, () => Array(size).fill(false));
@@ -1516,7 +1542,6 @@
     addFinder(0, size - 7);
     addFinder(size - 7, 0);
 
-    // Alignment pattern for Version 3 centered at (22, 22)
     for (let r = -2; r <= 2; r++) {
       for (let c = -2; c <= 2; c++) {
         const dark = (Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0));
@@ -1524,16 +1549,13 @@
       }
     }
 
-    // Timing patterns
     for (let i = 8; i < size - 8; i++) {
       setMod(6, i, i % 2 === 0, true);
       setMod(i, 6, i % 2 === 0, true);
     }
 
-    // Dark module at (21, 8)
     setMod(size - 8, 8, true, true);
 
-    // Reserve format information areas as function modules
     for (let c = 0; c < 6; c++) func[8][c] = true;
     func[8][7] = true;
     func[8][8] = true;
@@ -1542,7 +1564,6 @@
     for (let r = size - 7; r < size; r++) func[r][8] = true;
     for (let c = size - 8; c < size; c++) func[8][c] = true;
 
-    // Encode UTF-8 bytes in Mode 4 (Byte) for Version 3-L (53 data codewords, 17 EC codewords)
     const utf8 = new TextEncoder().encode(String(text));
     const maxDataCodewords = 53;
     const ecCodewordsCount = 17;
@@ -1578,7 +1599,6 @@
       padIdx++;
     }
 
-    // GF(256) arithmetic with primitive polynomial 0x11D
     const gfExp = new Array(512);
     const gfLog = new Array(256);
     let x = 1;
@@ -1642,7 +1662,6 @@
       upward = !upward;
     }
 
-    // Apply Mask 0: (row + col) % 2 === 0 on non-function modules
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         if (!func[r][c] && ((r + c) % 2 === 0)) {
@@ -1651,7 +1670,6 @@
       }
     }
 
-    // Format info for EC Level L (01) and Mask 0 (000) -> v = 0b01000, BCH(15,5) with generator 0x537, mask 0x5412
     const v = 0b01000;
     let rem = v << 10;
     const genBch = 0x537;
@@ -1919,7 +1937,6 @@
         return;
       }
 
-      // Non-JSON HTML response (often Google login/permission page)
       if (/<!doctype html>|<html/i.test(rawText)) {
         showAlert("orderSendAlert", "err", "السيرفر أعاد صفحة HTML بدل JSON: تأكد أن نشر Apps Script مضبوط على Anyone وأنه منشور كـ New version.");
         return;
@@ -1938,6 +1955,7 @@
       btn.textContent = prevText;
     }
   });
+
   document.getElementById("openAdminBtn").addEventListener("click", () => {
     hideAlert("pinErrorBox");
     document.getElementById("pinInput").value = "";
@@ -2014,8 +2032,8 @@
 
     if (syncRes.ok) {
       if (syncRes.data && Array.isArray(syncRes.data.products)) {
-        const fresh = parseApiProducts(JSON.stringify(syncRes.data));
-        if (fresh) {
+        const fresh = hasValidProductsArray(JSON.stringify(syncRes.data));
+        if (Array.isArray(fresh)) {
           state.baseProducts = fresh;
           setStatus("online", "متصل بالشيت مباشرة");
         }
@@ -2049,8 +2067,8 @@
     if (syncRes.ok) {
       delete state.cart[id];
       if (syncRes.data && Array.isArray(syncRes.data.products)) {
-        const fresh = parseApiProducts(JSON.stringify(syncRes.data));
-        if (fresh) {
+        const fresh = hasValidProductsArray(JSON.stringify(syncRes.data));
+        if (Array.isArray(fresh)) {
           state.baseProducts = fresh;
           setStatus("online", "متصل بالشيت مباشرة");
         }
