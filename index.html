@@ -644,8 +644,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
-    padding: 14px;
+    justify-content: center;
+    padding: 16px;
     background: var(--surface-soft);
     border-radius: 14px;
     border: 1.5px solid var(--border);
@@ -1395,13 +1395,15 @@
   const APP_QR_URL = "https://ym256653-dotcom.github.io/memo/";
 
   function generateScannableQrMatrix(text) {
-    // Version 3-L QR Code (29x29 modules, byte mode)
+    // Version 3-L QR Code (29x29 modules, Byte mode, Mask 0)
     const size = 29;
     const matrix = Array.from({ length: size }, () => Array(size).fill(null));
+    const func = Array.from({ length: size }, () => Array(size).fill(false));
 
-    function setFunctionModule(r, c, dark) {
+    function setMod(r, c, dark, isFunc = true) {
       if (r >= 0 && r < size && c >= 0 && c < size) {
         matrix[r][c] = dark ? 1 : 0;
+        if (isFunc) func[r][c] = true;
       }
     }
 
@@ -1411,9 +1413,10 @@
           const rr = row + r;
           const cc = col + c;
           if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
-          const isBorder = (r === 0 || r === 6 || c === 0 || c === 6) && r >= 0 && r <= 6 && c >= 0 && c <= 6;
-          const isCenter = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          setFunctionModule(rr, cc, isBorder || isCenter);
+          const in7x7 = (r >= 0 && r <= 6 && c >= 0 && c <= 6);
+          const border = in7x7 && (r === 0 || r === 6 || c === 0 || c === 6);
+          const center = in7x7 && (r >= 2 && r <= 4 && c >= 2 && c <= 4);
+          setMod(rr, cc, border || center, true);
         }
       }
     }
@@ -1422,32 +1425,31 @@
     addFinder(0, size - 7);
     addFinder(size - 7, 0);
 
-    // Alignment pattern at (22, 22) for Version 3
+    // Alignment pattern for Version 3 centered at (22, 22)
     for (let r = -2; r <= 2; r++) {
       for (let c = -2; c <= 2; c++) {
-        const dark = Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0);
-        setFunctionModule(22 + r, 22 + c, dark);
+        const dark = (Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0));
+        setMod(22 + r, 22 + c, dark, true);
       }
     }
 
     // Timing patterns
     for (let i = 8; i < size - 8; i++) {
-      setFunctionModule(6, i, i % 2 === 0);
-      setFunctionModule(i, 6, i % 2 === 0);
+      setMod(6, i, i % 2 === 0, true);
+      setMod(i, 6, i % 2 === 0, true);
     }
 
-    // Dark module
-    setFunctionModule(size - 8, 8, true);
+    // Dark module at (21, 8)
+    setMod(size - 8, 8, true, true);
 
-    // Reserve format info areas
-    for (let i = 0; i < 9; i++) {
-      if (matrix[8][i] === null) matrix[8][i] = 0;
-      if (matrix[i][8] === null) matrix[i][8] = 0;
-    }
-    for (let i = 0; i < 8; i++) {
-      if (matrix[8][size - 1 - i] === null) matrix[8][size - 1 - i] = 0;
-      if (matrix[size - 1 - i][8] === null) matrix[size - 1 - i][8] = 0;
-    }
+    // Reserve format information areas as function modules
+    for (let c = 0; c < 6; c++) func[8][c] = true;
+    func[8][7] = true;
+    func[8][8] = true;
+    func[7][8] = true;
+    for (let r = 0; r < 6; r++) func[r][8] = true;
+    for (let r = size - 7; r < size; r++) func[r][8] = true;
+    for (let c = size - 8; c < size; c++) func[8][c] = true;
 
     // Encode UTF-8 bytes in Mode 4 (Byte) for Version 3-L (53 data codewords, 17 EC codewords)
     const utf8 = new TextEncoder().encode(String(text));
@@ -1513,15 +1515,16 @@
       gen = nextGen;
     }
 
-    const ecc = new Array(ecCodewordsCount).fill(0);
+    const msgPoly = dataCodewords.concat(new Array(ecCodewordsCount).fill(0));
     for (let i = 0; i < dataCodewords.length; i++) {
-      const factor = dataCodewords[i] ^ ecc[0];
-      ecc.shift();
-      ecc.push(0);
-      for (let j = 0; j < ecCodewordsCount; j++) {
-        ecc[j] ^= gfMul(gen[j + 1], factor);
+      const coef = msgPoly[i];
+      if (coef !== 0) {
+        for (let j = 0; j < gen.length; j++) {
+          msgPoly[i + j] ^= gfMul(gen[j], coef);
+        }
       }
     }
+    const ecc = msgPoly.slice(dataCodewords.length);
 
     const fullCodewords = dataCodewords.concat(ecc);
     const allBits = [];
@@ -1532,12 +1535,14 @@
     let bitCursor = 0;
     let upward = true;
     for (let col = size - 1; col >= 1; col -= 2) {
-      if (col === 6) col = 5;
+      if (col === 6) {
+        col = 5;
+      }
       for (let step = 0; step < size; step++) {
         const row = upward ? (size - 1 - step) : step;
         for (let cOffset = 0; cOffset < 2; cOffset++) {
           const c = col - cOffset;
-          if (matrix[row][c] === null) {
+          if (!func[row][c] && matrix[row][c] === null) {
             matrix[row][c] = bitCursor < allBits.length ? allBits[bitCursor] : 0;
             bitCursor++;
           }
@@ -1546,37 +1551,46 @@
       upward = !upward;
     }
 
-    function isFunction(r, c) {
-      if (r <= 8 && c <= 8) return true;
-      if (r <= 8 && c >= size - 8) return true;
-      if (r >= size - 8 && c <= 8) return true;
-      if (r >= 20 && r <= 24 && c >= 20 && c <= 24) return true;
-      if (r === 6 || c === 6) return true;
-      return false;
-    }
-
+    // Apply Mask 0: (row + col) % 2 === 0 on non-function modules
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
-        if (!isFunction(r, c) && ((r + c) % 2 === 0)) {
+        if (!func[r][c] && ((r + c) % 2 === 0)) {
           matrix[r][c] ^= 1;
         }
       }
     }
 
-    const formatBits = [0,1,0,0,0,1,1,1,1,0,1,0,0,1,0];
-    const rowCoords = [0,1,2,3,4,5,7,8,size-7,size-6,size-5,size-4,size-3,size-2,size-1];
-    const colCoords = [size-1,size-2,size-3,size-4,size-5,size-6,size-7,8,7,5,4,3,2,1,0];
+    // Format info for EC Level L (01) and Mask 0 (000) -> v = 0b01000, BCH(15,5) with generator 0x537, mask 0x5412
+    const v = 0b01000;
+    let rem = v << 10;
+    const genBch = 0x537;
+    for (let bitPos = 14; bitPos >= 10; bitPos--) {
+      if ((rem >> bitPos) & 1) {
+        rem ^= (genBch << (bitPos - 10));
+      }
+    }
+    const masked = (((v << 10) | rem) & 0x7FFF) ^ 0x5412;
+    const fmtBits = [];
+    for (let i = 14; i >= 0; i--) {
+      fmtBits.push((masked >> i) & 1);
+    }
+
+    const tlCoords = [
+      [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5],
+      [8, 7], [8, 8], [7, 8],
+      [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]
+    ];
+    const otherCoords = [
+      [28, 8], [27, 8], [26, 8], [25, 8], [24, 8], [23, 8], [22, 8],
+      [8, 21], [8, 22], [8, 23], [8, 24], [8, 25], [8, 26], [8, 27], [8, 28]
+    ];
 
     for (let i = 0; i < 15; i++) {
-      const bit = formatBits[i];
-      if (i < 6) matrix[8][i] = bit;
-      else if (i === 6) matrix[8][7] = bit;
-      else if (i === 7) matrix[8][8] = bit;
-      else if (i === 8) matrix[7][8] = bit;
-      else matrix[14 - i][8] = bit;
-
-      matrix[rowCoords[i]][8] = bit;
-      matrix[8][colCoords[i]] = bit;
+      const bit = fmtBits[i];
+      const [r1, c1] = tlCoords[i];
+      const [r2, c2] = otherCoords[i];
+      matrix[r1][c1] = bit;
+      matrix[r2][c2] = bit;
     }
 
     return matrix;
@@ -1588,7 +1602,7 @@
     const size = canvas.width;
     const matrix = generateScannableQrMatrix(text || APP_QR_URL);
     const count = matrix.length;
-    const quietZone = 14;
+    const quietZone = 16;
     const cell = Math.floor((size - quietZone * 2) / count);
     const offset = Math.floor((size - cell * count) / 2);
 
